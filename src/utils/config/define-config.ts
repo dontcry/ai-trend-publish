@@ -235,6 +235,12 @@ export interface ServerConfig {
   apiKey?: string;
   /** HTTP 服务端口，默认 8000。 */
   port?: number;
+  /** 外部鉴权探针：Bearer token 不匹配本地 apiKey 时，转成 x-api-key 打到该 URL，body.code===0 即放行。 */
+  externalAuth?: {
+    url: string;
+    /** 超时毫秒，默认 3000。 */
+    timeoutMs?: number;
+  };
 }
 
 /** 微信文章渲染配置。 */
@@ -521,6 +527,10 @@ export interface ResolvedTrendPublishConfig {
   server: {
     apiKey: string;
     port: number;
+    externalAuth?: {
+      url: string;
+      timeoutMs?: number;
+    };
   };
   providers: {
     ai: Required<OpenAICompatibleConfig>;
@@ -803,6 +813,12 @@ export function resolveTrendPublishConfig(
     server: {
       apiKey: config.server?.apiKey ?? "",
       port: config.server?.port ?? 8000,
+      externalAuth: config.server?.externalAuth
+        ? {
+            url: config.server.externalAuth.url,
+            timeoutMs: config.server.externalAuth.timeoutMs ?? 3000,
+          }
+        : undefined,
     },
     providers: {
       ai: {

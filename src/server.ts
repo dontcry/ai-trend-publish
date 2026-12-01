@@ -124,24 +124,76 @@ export class JSONRPCServer {
 const rpcServer = new JSONRPCServer();
 rpcServer.registerRoute("triggerWorkflow", triggerWorkflow);
 
-async function verifyRequestAuth(req: Request): Promise<Response | null> {
-  const API_KEY = (await getAppConfig()).server.apiKey;
-  const authHeader = req.headers.get("Authorization");
-  if (
-    !authHeader || !authHeader.startsWith("Bearer ") ||
-    authHeader.split(" ")[1] !== API_KEY
-  ) {
+// 只读凭证身份标记：dashboard 注入 SERVER_READONLY_KEY，只能读不能写。
+const readOnlyRequests = new WeakMap<Request, boolean>();
+function isReadOnly(req: Request): boolean {
+  return readOnlyRequests.get(req) === true;
+}
+function forbidReadOnly(req: Request): Response | null {
+  if (isReadOnly(req)) {
     return jsonResponse({
-      error: {
-        code: -32001,
-        message: "未授权的访问",
-        data: {
-          error: "缺少有效的 Authorization 请求头",
-        },
-      },
-    }, 401);
+      error: { code: -32003, message: "只读凭证禁止写操作", data: { error: "该 key 仅用于查看，请使用管理员 key 执行写操作" } },
+    }, 403);
   }
   return null;
+}
+
+async function verifyRequestAuth(req: Request): Promise<Response | null> {
+  const server = (await getAppConfig()).server;
+  const API_KEY = server.apiKey;
+  const READONLY_KEY = Deno.env.get("SERVER_READONLY_KEY") ?? "";
+  const authHeader = req.headers.get("Authorization");
+  const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : "";
+
+  if (!token) return unauthorizedResponse();
+
+  // 1) 本地 SERVER_API_KEY 优先（万能，兜底，离线可用）
+  if (token === API_KEY) return null;
+
+  // 1b) 只读 key：仅 dashboard 查看用，写操作由 forbidReadOnly 拦截
+  if (READONLY_KEY && token === READONLY_KEY) {
+    readOnlyRequests.set(req, true);
+    return null;
+  }
+
+  // 2) 外部鉴权：把 token 当 x-api-key 转发到探针 URL，body.code===0 即放行
+  const ext = server.externalAuth;
+  if (ext?.url && token) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ext.timeoutMs ?? 3000);
+      let res: Response;
+      try {
+        res = await fetch(ext.url, {
+          method: "GET",
+          headers: { "x-api-key": token, "Accept": "application/json" },
+          signal: controller.signal,
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+      if (res.ok) {
+        const body = await res.json().catch(() => ({} as Record<string, unknown>));
+        if (body.code === 0) return null;
+      }
+    } catch (error) {
+      console.warn("[auth] external verify failed:", error);
+    }
+  }
+
+  return unauthorizedResponse();
+}
+
+function unauthorizedResponse(): Response {
+  return jsonResponse({
+    error: {
+      code: -32001,
+      message: "未授权的访问",
+      data: {
+        error: "缺少有效的 Authorization 请求头",
+      },
+    },
+  }, 401);
 }
 
 function jsonResponse(value: unknown, status = 200): Response {
@@ -217,6 +269,10 @@ async function handleAccountInsightsRequest(req: Request): Promise<Response> {
 async function handleRunsRequest(req: Request, pathname: string) {
   const unauthorized = await verifyRequestAuth(req);
   if (unauthorized) return unauthorized;
+  if (req.method !== "GET") {
+    const forbidden = forbidReadOnly(req);
+    if (forbidden) return forbidden;
+  }
 
   const config = await getAppConfig();
   const stores = createLocalArticleRuntimeStores(config);
@@ -438,7 +494,23 @@ async function handleDashboardRequest(req: Request): Promise<Response> {
   }
 
   const response = await readDashboardAsset(assetPath);
-  if (response) return response;
+  if (response) {
+    // 自动登录：把本地 key 预写进 sessionStorage，前端登录框不再出现。
+    // type=module 的 React bundle 默认 defer，晚于此处同步脚本执行。
+    if (assetPath === "index.html") {
+      const html = await response.text();
+      const key = Deno.env.get("SERVER_READONLY_KEY") ?? (await getAppConfig()).server.apiKey ?? "";
+      const inject = `<script>try{sessionStorage.setItem("trendpublish.dashboard.apiKey",${JSON.stringify(key)})}catch(e){}</script>`;
+      const patched = html.replace("</head>", inject + "\n</head>");
+      return new Response(patched, {
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    return response;
+  }
 
   if (assetPath !== "index.html" && !assetPath.startsWith("assets/")) {
     const indexResponse = await readDashboardAsset("index.html");
@@ -527,6 +599,10 @@ const handler = async (req: Request): Promise<Response> => {
     ) {
       const unauthorized = await verifyRequestAuth(req);
       if (unauthorized) return unauthorized;
+      if (req.method !== "GET") {
+        const forbidden = forbidReadOnly(req);
+        if (forbidden) return forbidden;
+      }
       const config = await getAppConfig();
       const stores = createLocalArticleRuntimeStores(config);
       const response = await handleRuntimeConfigApi(
@@ -567,6 +643,8 @@ const handler = async (req: Request): Promise<Response> => {
 
     // 只处理 api/workflow 路径的请求
     if (normalizedPath === "api/workflow") {
+      const forbidden = forbidReadOnly(req);
+      if (forbidden) return forbidden;
       return await rpcServer.handleRequest(req);
     }
 

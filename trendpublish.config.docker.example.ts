@@ -12,6 +12,15 @@ export default defineConfig((runtime) => ({
   server: {
     apiKey: runtime.required("SERVER_API_KEY"),
     port: 8000,
+    // 可选：外部鉴权探针。Bearer token 与 apiKey 不匹配时，转成 x-api-key
+    // 打到该 URL，响应体 code===0 即放行（兼容 AiToEarn 签发的 API Key）。
+    externalAuth: {
+      url: runtime.value(
+        "EXTERNAL_AUTH_URL",
+        "http://aitoearn-nginx/api/user/mine",
+      ),
+      timeoutMs: 3000,
+    },
   },
 
   providers: {
