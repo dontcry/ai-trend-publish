@@ -1,0 +1,113 @@
+{
+  "mode": "mock-logic",
+  "executedAt": "2026-12-02T04:14:25.791Z",
+  "results": [
+    {
+      "id": "1",
+      "title": "单篇手工打通",
+      "checks": [
+        {
+          "name": "createChannelPublishFlow 已调用",
+          "pass": true,
+          "detail": {
+            "flowId": "tp:accept_run:acct_wxGzh_1:v1"
+          }
+        },
+        {
+          "name": "content 含 title/body/media/cover",
+          "pass": true,
+          "detail": {}
+        },
+        {
+          "name": "items 恒为 1 项且 platform/accountId 合法",
+          "pass": true,
+          "detail": {}
+        },
+        {
+          "name": "回执查询已发起",
+          "pass": true,
+          "detail": {}
+        }
+      ]
+    },
+    {
+      "id": "2",
+      "title": "修订重发",
+      "checks": [
+        {
+          "name": "新 flowId 为 v2",
+          "pass": true,
+          "detail": {
+            "flowId": "tp:revise_run:acct_wxGzh_1:v2"
+          }
+        },
+        {
+          "name": "新版已发出（第二次 create）",
+          "pass": true,
+          "detail": {
+            "createCount": 2
+          }
+        },
+        {
+          "name": "新标题进入母版",
+          "pass": true,
+          "detail": {}
+        }
+      ]
+    },
+    {
+      "id": "3",
+      "title": "幂等校验",
+      "checks": [
+        {
+          "name": "重复提交被跳过",
+          "pass": true,
+          "detail": {
+            "status": "skipped",
+            "reason": "duplicate_local"
+          }
+        },
+        {
+          "name": "未产生第二次发布",
+          "pass": true,
+          "detail": {
+            "createCount": 0
+          }
+        },
+        {
+          "name": "跳过有告警记录，不静默",
+          "pass": true,
+          "detail": {}
+        }
+      ]
+    },
+    {
+      "id": "4",
+      "title": "48001 未认证订阅号降级",
+      "checks": [
+        {
+          "name": "未认证号被拒绝接入 L4 自动化",
+          "pass": true,
+          "detail": {}
+        },
+        {
+          "name": "未调用 createChannelPublishFlow",
+          "pass": true,
+          "detail": {}
+        },
+        {
+          "name": "降级告警已记录（人工旁路）",
+          "pass": true,
+          "detail": {}
+        }
+      ]
+    }
+  ],
+  "probe": {
+    "mode": "documented",
+    "listChannelPlatforms": true,
+    "accountListTool": "待端到端确认（执行 --live 或人工验证）",
+    "conclusion": "可用→自动拉取；不可用→手动改配置 + 重启硬校验，不阻塞上线"
+  },
+  "note": "mock-logic 仅验证 Bridge 逻辑与告警契约；真实端到端发布需真实账号、凭据与 AiToEarn 服务。"
+}

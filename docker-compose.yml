@@ -1,3 +1,6 @@
+# 通用部署文件。接入 AiToEarn 外部鉴权时叠加 override：
+#   docker compose -f docker-compose.yml -f deploy/auth/docker-compose.auth.yml up -d
+# 详见 deploy/auth/README.md（承接 rwnwbZ）。
 services:
   trendpublish:
     image: ghcr.io/liyown/ai-trend-publish:latest

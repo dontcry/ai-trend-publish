@@ -1,0 +1,18 @@
+# 鉴权打通部署 override（承接 rwnwbZ）
+# 用法：docker compose -f docker-compose.yml -f deploy/auth/docker-compose.auth.yml up -d
+#
+# 技术决策：不直接改主 docker-compose.yml，避免未部署 AiToEarn 的用户因 external 网络缺失而无法启动。
+# 主文件保持通用；鉴权打通场景用本 override 显式启用，clone fork 后按 deploy/auth/README.md 即可复现。
+services:
+  trendpublish:
+    volumes:
+      # 挂载 fork 中已含鉴权改动的源码（commit 8ff19d1），覆盖 ghcr 预构建镜像里的旧文件
+      - ./src/server.ts:/app/src/server.ts:ro
+      - ./src/utils/config/define-config.ts:/app/src/utils/config/define-config.ts:ro
+      - ./config/trendpublish.config.ts:/app/config/trendpublish.config.ts:ro
+    networks:
+      - aitoearn-network
+
+networks:
+  aitoearn-network:
+    external: true
